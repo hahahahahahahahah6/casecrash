@@ -56,7 +56,7 @@ def _platform_note(kind: str) -> str:
         return "collide on case-insensitive filesystems (macOS, Windows)"
     if kind == "normalization":
         return "collide after Unicode normalization (macOS)"
-    return "identical index entries (index corruption)"
+    return {"case+normalization": "collide by case and Unicode normalization", "directory-case": "directory names collide by case", "directory-normalization": "directory names collide after Unicode normalization", "directory-case+normalization": "directory names collide by case and Unicode normalization", "file-directory": "a file and directory collide", "windows-incompatible": "name is incompatible with Windows", "protected-path": "path is protected by Git", "path-too-long": "component exceeds 255 bytes", "exact-duplicate": "identical index entries (index corruption)"}.get(kind, "filename issue")
 
 
 def _format_name(raw: bytes) -> str:
@@ -90,20 +90,21 @@ def render_text(result) -> str:
         lines.append("[%s] %s:" % (collision.kind, _platform_note(collision.kind)))
         for raw in collision.names:
             lines.append("  %s" % _format_name(raw))
+        if collision.detail:
+            lines.append("  " + collision.detail)
         lines.append(
             "  -> breaks on: %s" % ", ".join(collision.platforms)
         )
     if result.gitlinks_skipped:
         lines.append("")
         lines.append(
-            "note: %d submodule(s) skipped (not checked)"
+            "note: %d submodule(s) skipped as files (paths checked)"
             % result.gitlinks_skipped
         )
     lines.append("")
     lines.append(
-        "Fix: rename one of each colliding pair before a macOS/Windows "
-        "user clones this repo.  "
-        "'git mv' the odd one out and commit."
+        "Fix: rename or remove conflicting or incompatible paths; use "
+        "'git mv' where appropriate and commit."
     )
     return "\n".join(lines) + "\n"
 
@@ -118,6 +119,7 @@ def render_json(result) -> str:
         "collisions": [
             {
                 "kind": collision.kind,
+                "detail": collision.detail,
                 "platforms": collision.platforms,
                 "files": [safe_display(n) for n in collision.names],
             }
@@ -135,10 +137,15 @@ def main(argv: list[str] | None = None) -> int:
         print("casecrash: error: %s" % exc, file=sys.stderr)
         return EXIT_ERROR
 
-    if args.format == "json":
-        sys.stdout.write(render_json(result))
-    else:
-        sys.stdout.write(render_text(result))
+    try:
+        if args.format == "json":
+            sys.stdout.write(render_json(result))
+        else:
+            sys.stdout.write(render_text(result))
+        sys.stdout.flush()
+    except BrokenPipeError:
+        sys.stdout = open(os.devnull, "w")
+        return EXIT_ERROR
 
     return EXIT_COLLISIONS if result.has_collisions else EXIT_OK
 
