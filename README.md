@@ -33,7 +33,7 @@ casecrash: found 2 filename collision(s) in /tmp/demorepo (5 files scanned):
   'readme.md'
   -> breaks on: macOS, Windows
 
-Fix: rename one of each colliding pair before a macOS/Windows user clones this repo.  'git mv' the odd one out and commit.
+Fix: rename or remove conflicting or incompatible paths; use 'git mv' where appropriate and commit.
 ```
 
 No collisions? Exit 0 and a clean bill of health:
@@ -48,13 +48,25 @@ casecrash: no filename collisions in the git index (128 files scanned).
 |---|---|---|
 | `case` | `README.md` vs `readme.md`, `É` vs `é` | macOS, Windows |
 | `normalization` | NFC `café` vs NFD `café` | macOS (APFS compares names without regard to normalization) |
+| `case+normalization` | a group containing both case and normalization pairs | macOS, Windows |
+| `directory-case`, `directory-normalization`, `directory-case+normalization` | `Foo/a` vs `foo/b`; NFC and NFD directory names | macOS, and Windows when case is involved |
+| `file-directory` | file `foo` vs directory `Foo/bar` | macOS, Windows, Linux |
+| `windows-incompatible` | `CON.txt`, `file?`, or a component ending in a dot | Windows |
+| `protected-path` | `.git/config`, `.git:stream`, `git~1` | macOS, Windows, Linux |
+| `path-too-long` | a component longer than 255 UTF-8 bytes | macOS, Windows |
 | `exact-duplicate` | identical index entry twice | everywhere (index corruption) |
 
-Detection is done on the git index (`git ls-files`), not the working
-tree, so it works on any OS — a Linux CI runner can catch a collision
-that would only bite macOS users. Filenames are handled as raw bytes, so
-undecodable names can never crash the tool. Submodules are skipped (and
-counted).
+Detection uses the git index (`git ls-files`), including staged but uncommitted
+paths. Directory prefixes and file/directory conflicts are checked as well as
+full file paths; redundant deeper directory reports are suppressed. Submodule
+(gitlink) paths are checked as directories and counted separately from files.
+The `gitlinks_skipped` count refers to their contents, which are not scanned.
+For bare repositories, casecrash scans the HEAD tree instead; an unborn HEAD
+is empty. Filenames stay as raw bytes, including undecodable names.
+
+Case comparison uses per-character simple folding: a casefold is used only
+when it maps to one character. For example, `É` and `é` collide, but `ß`
+and `ss` remain distinct. Normalization is checked separately.
 
 ## CI usage
 
@@ -82,6 +94,9 @@ JSON output for scripting:
 ```bash
 casecrash --format json
 ```
+
+Each JSON collision includes `kind`, `platforms`, `files`, and `detail`
+(an empty string when there is no additional explanation).
 
 ## Why this happens
 
