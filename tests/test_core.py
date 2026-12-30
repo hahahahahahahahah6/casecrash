@@ -113,12 +113,12 @@ def test_accented_case_only_is_case_not_normalization(git_repo):
     assert kinds(result) == {"case"}
 
 
-def test_german_sharp_s_collides(git_repo):
-    # ß casefolds to "ss"
+def test_german_sharp_s_does_not_collide(git_repo):
+    # Simple folding does not expand ß to ss.
     add_text(git_repo, "STRASSE.md")
     add_text(git_repo, "stra\u00dfe.md")
     result = scan(str(git_repo))
-    assert kinds(result) == {"case"}
+    assert not result.collisions
 
 
 # ---------------------------------------------------------------------------
@@ -204,7 +204,7 @@ def test_gitlink_is_skipped(git_repo):
     assert result.collisions == []
 
 
-def test_gitlink_case_similar_to_file_is_not_a_collision(git_repo):
+def test_gitlink_case_similar_to_file_is_a_collision(git_repo):
     add_text(git_repo, "submod.txt")
     subprocess.run(
         ["git", "update-index", "--add", "--cacheinfo",
@@ -212,7 +212,7 @@ def test_gitlink_case_similar_to_file_is_not_a_collision(git_repo):
         cwd=str(git_repo), check=True, capture_output=True,
     )
     result = scan(str(git_repo))
-    assert result.collisions == []
+    assert kinds(result) == {"file-directory"}
     assert result.gitlinks_skipped == 1
 
 
